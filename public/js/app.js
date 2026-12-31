@@ -1201,12 +1201,18 @@
     const tabs = [
       ['overview', IC.overview, 'Overview'],
       ['console', IC.terminal, 'Console'],
+      ['files', IC.layers, 'Files'],
       ['access', IC.key, 'Access'],
       ['firewall', IC.shield, `Firewall ${data.firewall.length}`],
       ['snapshots', IC.camera, `Snapshots ${data.snapshots.length}`],
       ['backups', IC.backup, `Backups ${data.backups.length}`],
       ['manage', IC.settings, 'Manage'],
     ];
+
+    const pgMatch = String(i.pinggy_url || '').match(/^(?:tcp:\/\/)?([^:/\s]+):(\d+)$/);
+    const pgHost = pgMatch ? pgMatch[1] : '';
+    const pgPort = pgMatch ? pgMatch[2] : (i.pinggy_port || '');
+    const pgSshCmd = pgHost && pgPort ? `ssh ${i.root_user || 'root'}@${pgHost} -p ${pgPort}` : '';
 
     let tabHtml = '';
     if (state.instTab === 'overview') {
@@ -1276,6 +1282,35 @@
           <form class="terminal-input-row" id="termForm"><span style="color:#34D399;">root@${esc(i.hostname)}:~#</span><input id="termInput" placeholder="Enter command..." autocomplete="off" /></form>
         </div>
       `;
+    } else if (state.instTab === 'files') {
+      const fPath = state.filePath || '/root';
+      const fRes = await api(`/api/v1/instances/${id}/files?path=${encodeURIComponent(fPath)}`).catch((err) => ({ ok: false, error: err.message, entries: [] }));
+      tabHtml = `
+        <div class="card">
+          <div class="card-head">
+            <div><h3 class="card-title">File Manager</h3><p class="card-sub mono">${esc(fPath)}</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" id="fmUpBtn">↑ Parent</button>
+              <button class="btn btn-sm" id="fmRefreshBtn">${IC.refresh} Refresh</button>
+              <button class="btn btn-primary btn-sm" id="fmNewFileBtn">${IC.plus} New file</button>
+            </div>
+          </div>
+          ${!fRes.ok ? `<p class="card-sub" style="color:#EF4444;">${esc(fRes.error || fRes.output || 'Unable to list files inside container.')}</p>` : `
+            <div class="table-wrap"><table class="table">
+              <thead><tr><th>NAME</th><th>PERMS</th><th>SIZE</th><th>MODIFIED</th><th style="text-align:right;">ACTION</th></tr></thead>
+              <tbody>${(fRes.entries || []).length ? fRes.entries.map((en) => `
+                <tr>
+                  <td>${en.isDir ? `<button class="btn btn-sm" data-fm-dir="${esc(en.path)}">📁 ${esc(en.name)}</button>` : `<button class="btn btn-sm" data-fm-open="${esc(en.path)}">📄 ${esc(en.name)}</button>`}</td>
+                  <td class="mono card-sub">${esc(en.perms)}</td>
+                  <td class="card-sub">${en.isDir ? '—' : `${en.size} B`}</td>
+                  <td class="card-sub">${esc(en.modified)}</td>
+                  <td style="text-align:right;"><button class="btn btn-sm btn-danger" data-fm-del="${esc(en.path)}">${IC.trash}</button></td>
+                </tr>
+              `).join('') : '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-muted);">Directory is empty.</td></tr>'}</tbody>
+            </table></div>
+          `}
+        </div>
+      `;
     } else if (state.instTab === 'access') {
       tabHtml = `
         <div class="grid-2" style="margin-bottom:16px;">
@@ -1290,17 +1325,27 @@
 
           <div class="card">
             <div class="card-head"><div><h3 class="card-title">Pinggy Tunnel</h3><p class="card-sub">Public TCP tunnel with 1-click reconnect.</p></div>${statusPill(i.pinggy_status === 'connected' ? 'running' : 'idle')}</div>
-            ${i.pinggy_url ? `
-              <div class="code-mock" style="margin-bottom:10px;color:#FF8A5B;word-break:break-all;">
-                <div>${esc(i.pinggy_url)}</div>
-                <div style="color:#34D399;margin-top:6px;">Tunnel Password: <b>${esc(i.pinggy_password || 'click New tunnel to generate')}</b></div>
+            ${pgHost ? `
+              <div class="code-mock" style="margin-bottom:10px;font-size:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                  <span><span style="color:#9CA3AF;">Host:</span> <b style="color:#FF8A5B;">${esc(pgHost)}</b></span>
+                  <button type="button" class="btn btn-sm btn-ghost-dark" style="padding:2px 7px;font-size:10.5px;" data-copy="${esc(pgHost)}">Copy Host</button>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                  <span><span style="color:#9CA3AF;">Port:</span> <b style="color:#fff;">${esc(pgPort)}</b> · <span style="color:#9CA3AF;">User:</span> <b style="color:#fff;">${esc(i.root_user || 'root')}</b></span>
+                  <button type="button" class="btn btn-sm btn-ghost-dark" style="padding:2px 7px;font-size:10.5px;" data-copy="${esc(pgPort)}">Copy Port</button>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                  <span><span style="color:#9CA3AF;">VPS Password:</span> <b style="color:#34D399;">${esc(i.root_password)}</b></span>
+                  <button type="button" class="btn btn-sm btn-ghost-dark" style="padding:2px 7px;font-size:10.5px;" data-copy="${esc(i.root_password)}">Copy Pass</button>
+                </div>
+                <div style="color:#34D399;border-top:1px solid rgba(255,255,255,0.1);padding-top:6px;">$ ${esc(pgSshCmd)}</div>
               </div>
-            ` : `<p class="card-sub" style="margin-bottom:12px;">Start a Pinggy tunnel to expose SSH with a generated password.</p>`}
+            ` : `<p class="card-sub" style="margin-bottom:12px;">Start a Pinggy tunnel to expose SSH port 22. Paste <b>Host</b> (without <code>tcp://</code>) and <b>Port</b> separately into Termius.</p>`}
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" id="startPinggyBtn">${IC.play} ${i.pinggy_url?'New tunnel':'Start Pinggy'}</button>
+              <button class="btn btn-primary btn-sm" id="startPinggyBtn">${IC.play} ${pgHost?'New tunnel':'Start Pinggy'}</button>
               <button class="btn btn-sm" id="reconnectPinggyBtn">${IC.refresh} Reconnect tunnel</button>
-              ${i.pinggy_password ? `<button class="btn btn-sm" data-copy="${esc(i.pinggy_password)}">${IC.copy} Copy Password</button>` : ''}
-              ${i.pinggy_url ? `<button class="btn btn-sm" data-copy="${esc(i.pinggy_url)}">${IC.copy} Copy URL</button>` : ''}
+              ${pgSshCmd ? `<button class="btn btn-sm" data-copy="${esc(pgSshCmd)}">${IC.copy} Copy SSH</button>` : ''}
             </div>
           </div>
         </div>
@@ -1462,6 +1507,43 @@
       } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
     };
     appEl.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => { copyText(b.dataset.copy); });
+    const fmUp = document.getElementById('fmUpBtn');
+    if (fmUp) fmUp.onclick = () => {
+      const cur = (state.filePath || '/root').replace(/\/+$/, '');
+      const parent = cur.includes('/') ? (cur.slice(0, cur.lastIndexOf('/')) || '/') : '/';
+      state.filePath = parent;
+      renderInstanceDetail(id);
+    };
+    const fmRef = document.getElementById('fmRefreshBtn');
+    if (fmRef) fmRef.onclick = () => renderInstanceDetail(id);
+    appEl.querySelectorAll('[data-fm-dir]').forEach((b) => b.onclick = () => { state.filePath = b.dataset.fmDir; renderInstanceDetail(id); });
+    appEl.querySelectorAll('[data-fm-open]').forEach((b) => b.onclick = async () => {
+      try {
+        const res = await api(`/api/v1/instances/${id}/files/read?path=${encodeURIComponent(b.dataset.fmOpen)}`);
+        openModal(`Edit ${b.dataset.fmOpen}`, `<textarea class="textarea mono" id="fmEditor" rows="14">${esc(res.content || '')}</textarea>`, `<button class="btn" id="fmCan">Close</button><button class="btn btn-primary" id="fmSave">Save file</button>`, '680px');
+        document.getElementById('fmCan').onclick = closeModal;
+        document.getElementById('fmSave').onclick = async () => {
+          await api(`/api/v1/instances/${id}/files/write`, { method: 'POST', body: { path: b.dataset.fmOpen, content: document.getElementById('fmEditor').value } });
+          closeModal(); toast('File saved inside container');
+        };
+      } catch (err) { toast(err.message, 'err'); }
+    });
+    appEl.querySelectorAll('[data-fm-del]').forEach((b) => b.onclick = () => confirmModal('Delete file', `Delete ${b.dataset.fmDel} inside ${i.hostname}?`, 'Delete', async () => {
+      await api(`/api/v1/instances/${id}/files/delete`, { method: 'POST', body: { path: b.dataset.fmDel } });
+      toast('Deleted'); renderInstanceDetail(id);
+    }));
+    const fmNew = document.getElementById('fmNewFileBtn');
+    if (fmNew) fmNew.onclick = () => {
+      openModal('New file', `<div class="field"><label>File name</label><input class="input mono" id="fmNewName" placeholder="app.py" /></div><div class="field"><label>Content</label><textarea class="textarea mono" id="fmNewContent" rows="8"></textarea></div>`, `<button class="btn" id="fmNCan">Cancel</button><button class="btn btn-primary" id="fmNSave">Create</button>`);
+      document.getElementById('fmNCan').onclick = closeModal;
+      document.getElementById('fmNSave').onclick = async () => {
+        const fn = document.getElementById('fmNewName').value.trim();
+        if (!fn) return;
+        const full = `${(state.filePath || '/root').replace(/\/$/, '')}/${fn}`;
+        await api(`/api/v1/instances/${id}/files/write`, { method: 'POST', body: { path: full, content: document.getElementById('fmNewContent').value } });
+        closeModal(); toast('File created'); renderInstanceDetail(id);
+      };
+    };
     const rev = document.getElementById('revealPwBtn');
     if (rev) rev.onclick = () => { const f = document.getElementById('rootPwField'); f.type = f.type === 'password' ? 'text' : 'password'; rev.textContent = f.type === 'password' ? 'Reveal' : 'Hide'; };
     const termForm = document.getElementById('termForm');
