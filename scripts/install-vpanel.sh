@@ -10,11 +10,12 @@ C_RESET="\033[0m"
 C_BOLD="\033[1m"
 C_ORANGE="\033[38;5;208m"
 C_GREEN="\033[38;5;48m"
+C_RED="\033[38;5;203m"
 C_CYAN="\033[38;5;45m"
 C_DIM="\033[2m"
 
 if [[ $EUID -ne 0 ]]; then
-  echo -e "\033[31m[ERROR] Please run as root (sudo bash scripts/install-vpanel.sh)\033[0m"
+  echo -e "${C_RED}[ERROR] Please run as root (sudo bash scripts/install-vpanel.sh)${C_RESET}"
   exit 1
 fi
 
@@ -62,24 +63,36 @@ else
   echo -e "${C_DIM}  [3/5] /dev/kvm not found — using container engine.${C_RESET}"
 fi
 
-# 3. Install Node.js 22+ if needed
-if ! command -v node >/dev/null 2>&1; then
-  echo -e "${C_CYAN}  [4/5] Installing Node.js 22...${C_RESET}"
+# 3. Require Node.js 22+ (needed for built-in node:sqlite!)
+NODE_MAJOR=0
+if command -v node >/dev/null 2>&1; then
+  NODE_MAJOR="$(node -p "parseInt(process.versions.node.split('.')[0], 10)" 2>/dev/null || echo 0)"
+fi
+if [[ "$NODE_MAJOR" -lt 22 ]]; then
+  echo -e "${C_CYAN}  [4/5] Upgrading Node.js to v22 LTS (required for SQLite)...${C_RESET}"
+  rm -f /etc/apt/sources.list.d/nodesource.list
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null 2>&1
   apt-get install -y nodejs >/dev/null 2>&1
+  echo -e "${C_GREEN}        Node.js $(node -v) installed.${C_RESET}"
 else
   echo -e "${C_GREEN}  [4/5] Node.js $(node -v) detected.${C_RESET}"
 fi
 
-# 4. Interactive Admin Credentials & Port setup
+# 4. Interactive Admin Credentials & Port setup (always ask if none OR offer reset)
 CREDS_FILE="/etc/vpanel-admin.env"
-if [[ ! -f "$CREDS_FILE" ]]; then
+DO_PROMPT=1
+if [[ -f "$CREDS_FILE" ]]; then
+  echo ""
+  read -r -p "  Existing admin credentials found. Set new username/password/port? [Y/n]: " RESET_CREDS < /dev/tty || RESET_CREDS="Y"
+  [[ "${RESET_CREDS:-Y}" =~ ^[Nn]$ ]] && DO_PROMPT=0
+fi
+
+if [[ "$DO_PROMPT" -eq 1 ]]; then
   echo ""
   echo -e "${C_ORANGE}${C_BOLD}  Admin Account Setup${C_RESET} ${C_DIM}(press Enter for defaults)${C_RESET}"
   read -r -p "    Username [admin]: " IN_USER < /dev/tty || IN_USER=""
   read -r -p "    Email    [admin@vpanel.local]: " IN_EMAIL < /dev/tty || IN_EMAIL=""
-  read -r -s -p "    Password [auto-generate]: " IN_PASS < /dev/tty || IN_PASS=""
-  echo ""
+  read -r -p "    Password [auto-generate]: " IN_PASS < /dev/tty || IN_PASS=""
   read -r -p "    Port     [3000]: " IN_PORT < /dev/tty || IN_PORT=""
 
   VPANEL_ADMIN_USER="${IN_USER:-admin}"
@@ -98,13 +111,23 @@ VPANEL_ADMIN_PASSWORD=${VPANEL_ADMIN_PASSWORD}
 PORT=${VPANEL_PORT}
 EOF
   chmod 600 "$CREDS_FILE"
+
+  # Force fresh admin row when credentials are reset
+  APP_DIR_TMP="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  rm -f "${APP_DIR_TMP}/data/vpanel.db" "${APP_DIR_TMP}/data/vpanel.db-wal" "${APP_DIR_TMP}/data/vpanel.db-shm"
 fi
 source "$CREDS_FILE"
 VPANEL_PORT="${PORT:-3000}"
 
-# 5. Create systemd service
+# 5. Open firewall port if ufw exists
+if command -v ufw >/dev/null 2>&1; then
+  ufw allow "${VPANEL_PORT}/tcp" >/dev/null 2>&1 || true
+fi
+
+# 6. Create & verify systemd service
 echo -e "${C_CYAN}  [5/5] Starting VPanel Cloud on port ${VPANEL_PORT}...${C_RESET}"
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+NODE_BIN="$(command -v node)"
 cat >/etc/systemd/system/vpanel.service <<EOF
 [Unit]
 Description=VPanel Cloud Control Panel
@@ -119,7 +142,7 @@ EnvironmentFile=-/etc/vpanel-admin.env
 Environment=HOST=0.0.0.0
 Environment=PORT=${VPANEL_PORT}
 Environment=VPANEL_REAL_PROVISION=true
-ExecStart=/usr/bin/node ${APP_DIR}/server.js
+ExecStart=${NODE_BIN} ${APP_DIR}/server.js
 Restart=always
 RestartSec=3
 
@@ -130,7 +153,14 @@ EOF
 systemctl daemon-reload
 systemctl enable --now vpanel.service >/dev/null 2>&1
 systemctl restart vpanel.service >/dev/null 2>&1
-sleep 1
+sleep 2
+
+if ! systemctl is-active --quiet vpanel.service; then
+  echo ""
+  echo -e "${C_RED}${C_BOLD}  ✗ VPanel service failed to start! Recent logs:${C_RESET}"
+  journalctl -u vpanel.service -n 20 --no-pager || true
+  exit 1
+fi
 
 PUBLIC_IP="$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}' || echo "127.0.0.1")"
 ENGINE_NAME="$(grep -oE '(lxc|incus)' /etc/vpanel-engine.env 2>/dev/null | head -n1 || echo "auto")"
