@@ -141,6 +141,7 @@ EnvironmentFile=-/etc/vpanel-engine.env
 EnvironmentFile=-/etc/vpanel-admin.env
 Environment=HOST=0.0.0.0
 Environment=PORT=${VPANEL_PORT}
+Environment=HOME=/root
 Environment=VPANEL_REAL_PROVISION=true
 ExecStart=${NODE_BIN} ${APP_DIR}/server.js
 Restart=always

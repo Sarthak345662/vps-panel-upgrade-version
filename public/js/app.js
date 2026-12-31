@@ -46,6 +46,31 @@
     setTimeout(() => el.remove(), 3400);
   }
 
+  function copyText(text) {
+    const val = String(text || '');
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(val).then(() => toast('Copied to clipboard')).catch(() => fallbackCopy(val));
+      return;
+    }
+    fallbackCopy(val);
+  }
+  function fallbackCopy(val) {
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+      toast('Copied to clipboard');
+    } catch {
+      toast('Copy failed — select and copy manually', 'err');
+    }
+    ta.remove();
+  }
+
   async function api(url, opts = {}) {
     const res = await fetch(url, {
       credentials: 'same-origin',
@@ -1237,9 +1262,8 @@
     } else if (state.instTab === 'console') {
       if (!state.termHistory.length) {
         state.termHistory = [
-          `VPanel Cloud · SSH console gateway`,
-          `Connected to ${i.hostname} (${i.primary_ipv4}) on ${i.node_name}`,
-          `Type 'help', 'uname -a', 'uptime', 'ip a', 'df -h', or 'clear'.`,
+          `VPanel Cloud · Live container shell (${i.hostname})`,
+          `Connected via Incus/LXC exec as ${i.root_user || 'root'}@${i.hostname}`,
         ];
       }
       tabHtml = `
@@ -1401,10 +1425,14 @@
         document.getElementById('riCan').onclick = closeModal;
         document.getElementById('riGo').onclick = async () => {
           const payload = Object.fromEntries(new FormData(document.getElementById('reinstForm')).entries());
-          await api(`/api/v1/instances/${id}/action`, { method: 'POST', body: { op: 'reinstall', template_id: Number(payload.template_id) } });
           closeModal();
-          toast('OS reinstalled successfully with a new root password.');
-          renderInstanceDetail(id);
+          showDeployOverlay(`Reinstalling ${i.hostname}...`, 'Applying selected OS template and regenerating root credentials...');
+          try {
+            await api(`/api/v1/instances/${id}/action`, { method: 'POST', body: { op: 'reinstall', template_id: Number(payload.template_id) } });
+            hideDeployOverlay();
+            toast('OS reinstalled successfully with a new root password.');
+            renderInstanceDetail(id);
+          } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
         };
         return;
       }
@@ -1412,26 +1440,28 @@
     });
     const ovSshx = document.getElementById('ovSshxBtn');
     if (ovSshx) ovSshx.onclick = async () => {
+      showDeployOverlay('Starting isolated SSHX...', `Launching SSHX inside ${i.hostname} container...`);
       try {
-        ovSshx.disabled = true; ovSshx.textContent = 'Starting SSHX...';
         const res = await api(`/api/v1/instances/${id}/sshx`, { method: 'POST' });
-        navigator.clipboard?.writeText(res.sshx_url);
-        toast('Live SSHX session started & copied!');
+        hideDeployOverlay();
+        copyText(res.sshx_url);
+        toast('Live SSHX session started inside VPS & copied!');
         renderInstanceDetail(id);
-      } catch (err) { toast(err.message, 'err'); ovSshx.disabled = false; ovSshx.textContent = 'SSHX Link'; }
+      } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
     };
     const ovPinggy = document.getElementById('ovPinggyBtn');
     if (ovPinggy) ovPinggy.onclick = async () => {
+      showDeployOverlay('Connecting Pinggy Tunnel...', `Forwarding SSH port 22 from ${i.hostname}...`);
       try {
-        ovPinggy.disabled = true; ovPinggy.textContent = 'Connecting...';
         const endpoint = i.pinggy_status === 'connected' ? 'pinggy/reconnect' : 'pinggy';
         const res = await api(`/api/v1/instances/${id}/${endpoint}`, { method: 'POST' });
-        navigator.clipboard?.writeText(res.pinggy_url);
-        toast(`Live Pinggy tunnel active: ${res.pinggy_url}`);
+        hideDeployOverlay();
+        copyText(res.ssh_command || res.pinggy_url);
+        toast(`Live Pinggy SSH ready: ${res.ssh_command || res.pinggy_url}`);
         renderInstanceDetail(id);
-      } catch (err) { toast(err.message, 'err'); ovPinggy.disabled = false; ovPinggy.textContent = 'Start Pinggy'; }
+      } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
     };
-    appEl.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('Copied to clipboard'); });
+    appEl.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => { copyText(b.dataset.copy); });
     const rev = document.getElementById('revealPwBtn');
     if (rev) rev.onclick = () => { const f = document.getElementById('rootPwField'); f.type = f.type === 'password' ? 'text' : 'password'; rev.textContent = f.type === 'password' ? 'Reveal' : 'Hide'; };
     const termForm = document.getElementById('termForm');
@@ -1490,33 +1520,36 @@
     });
     const genSshx = document.getElementById('genSshxBtn');
     if (genSshx) genSshx.onclick = async () => {
+      showDeployOverlay('Starting isolated SSHX...', `Launching SSHX inside ${i.hostname} container...`);
       try {
-        genSshx.disabled = true; genSshx.textContent = 'Starting live SSHX...';
         const res = await api(`/api/v1/instances/${id}/sshx`, { method: 'POST' });
-        navigator.clipboard?.writeText(res.sshx_url);
-        toast('Live SSHX session started & copied!');
+        hideDeployOverlay();
+        copyText(res.sshx_url);
+        toast('Live SSHX session started inside VPS & copied!');
         renderInstanceDetail(id);
-      } catch (err) { toast(err.message, 'err'); genSshx.disabled = false; genSshx.textContent = 'Generate SSHX link'; }
+      } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
     };
     const startPinggy = document.getElementById('startPinggyBtn');
     if (startPinggy) startPinggy.onclick = async () => {
+      showDeployOverlay('Starting Pinggy Tunnel...', `Forwarding SSH port 22 from ${i.hostname}...`);
       try {
-        startPinggy.disabled = true; startPinggy.textContent = 'Connecting...';
         const res = await api(`/api/v1/instances/${id}/pinggy`, { method: 'POST' });
-        navigator.clipboard?.writeText(res.pinggy_url);
-        toast(`Live Pinggy tunnel active on port ${res.pinggy_port}!`);
+        hideDeployOverlay();
+        copyText(res.ssh_command || res.pinggy_url);
+        toast(`Live Pinggy SSH ready on port ${res.pinggy_port}!`);
         renderInstanceDetail(id);
-      } catch (err) { toast(err.message, 'err'); startPinggy.disabled = false; startPinggy.textContent = 'Start Pinggy'; }
+      } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
     };
     const recPinggy = document.getElementById('reconnectPinggyBtn');
     if (recPinggy) recPinggy.onclick = async () => {
+      showDeployOverlay('Reconnecting Pinggy Tunnel...', `Rotating live SSH tunnel for ${i.hostname}...`);
       try {
-        recPinggy.disabled = true; recPinggy.textContent = 'Reconnecting...';
         const res = await api(`/api/v1/instances/${id}/pinggy/reconnect`, { method: 'POST' });
-        navigator.clipboard?.writeText(res.pinggy_url);
-        toast(`Live Pinggy tunnel reconnected: ${res.pinggy_url}`);
+        hideDeployOverlay();
+        copyText(res.ssh_command || res.pinggy_url);
+        toast(`Live Pinggy SSH reconnected: ${res.ssh_command || res.pinggy_url}`);
         renderInstanceDetail(id);
-      } catch (err) { toast(err.message, 'err'); recPinggy.disabled = false; recPinggy.textContent = 'Reconnect tunnel'; }
+      } catch (err) { hideDeployOverlay(); toast(err.message, 'err'); }
     };
   }
 
