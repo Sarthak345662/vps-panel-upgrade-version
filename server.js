@@ -6,8 +6,8 @@ const path = require('node:path');
 const { openDb } = require('./lib/db');
 const { handleApi } = require('./lib/routes');
 
-const PORT = Number(process.env.PORT || 3080);
-const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const MIME = {

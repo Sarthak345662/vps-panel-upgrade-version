@@ -101,8 +101,16 @@ do_update() {
   fetch_source "update"
   systemctl restart vpanel.service 2>/dev/null || bash "$INSTALL_DIR/scripts/install-vpanel.sh"
   PUBLIC_IP="$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}' || echo "127.0.0.1")"
-  echo -e "${C_GREEN}[OK] VPanel Cloud updated and running at http://${PUBLIC_IP}:3080${C_RESET}"
-  [[ -f /etc/vpanel-admin.env ]] && cat /etc/vpanel-admin.env
+  P_PORT="3000"
+  [[ -f /etc/vpanel-admin.env ]] && source /etc/vpanel-admin.env && P_PORT="${PORT:-3000}"
+  echo ""
+  echo -e "${C_GREEN}${C_BOLD}  ✓ VPanel Cloud updated and LIVE!${C_RESET}"
+  echo -e "${C_DIM}  ────────────────────────────────────────────────${C_RESET}"
+  printf "  ${C_BOLD}%-12s${C_RESET} ${C_CYAN}http://%s:%s${C_RESET}\n" "Panel URL:" "$PUBLIC_IP" "$P_PORT"
+  [[ -n "${VPANEL_ADMIN_USER:-}" ]] && printf "  ${C_BOLD}%-12s${C_RESET} %s\n" "Username:" "$VPANEL_ADMIN_USER"
+  [[ -n "${VPANEL_ADMIN_EMAIL:-}" ]] && printf "  ${C_BOLD}%-12s${C_RESET} %s\n" "Email:" "$VPANEL_ADMIN_EMAIL"
+  echo -e "${C_DIM}  ────────────────────────────────────────────────${C_RESET}"
+  echo ""
 }
 
 do_reinstall() {
