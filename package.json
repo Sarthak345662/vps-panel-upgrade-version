@@ -1,0 +1,15 @@
+{
+  "name": "vpanel-cloud",
+  "version": "5.0.0",
+  "description": "Zero-dependency VPanel Cloud VPS & IPv4 Control Platform (LXC-first / Incus auto-fallback, KVM, SSHX, Pinggy reconnect, Atyro L3 IPv4)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "verify": "node -c server.js && node -c lib/db.js && node -c lib/routes.js && node -c lib/auth.js && node -c lib/provisioner.js"
+  },
+  "license": "MIT"
+}
