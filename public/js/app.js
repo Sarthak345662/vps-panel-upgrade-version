@@ -517,7 +517,9 @@
                     <li>${IC.check} ${p.backup_slots} backups · ${p.snapshot_slots} snapshots</li>
                   </ul>
                 </div>
-                <a href="${state.user ? '/overview' : '/register'}" data-nav class="btn ${p.featured ? 'btn-primary' : 'btn-dark'} btn-full">Deploy ${esc(p.name)}</a>
+                ${state.user
+                  ? `<button type="button" class="btn ${p.featured ? 'btn-primary' : 'btn-dark'} btn-full" data-add-cart="${p.id}">Add to Cart &amp; Deploy</button>`
+                  : `<a href="/register" data-nav class="btn ${p.featured ? 'btn-primary' : 'btn-dark'} btn-full">Deploy ${esc(p.name)}</a>`}
               </div>
             `;
           }).join('')}
@@ -616,6 +618,13 @@
 
     appEl.querySelectorAll('[data-ptab]').forEach((b) => b.onclick = () => { state.pricingTab = b.dataset.ptab; renderPricingPage(); });
     appEl.querySelectorAll('[data-pcycle]').forEach((b) => b.onclick = () => { state.pricingCycle = b.dataset.pcycle; renderPricingPage(); });
+    appEl.querySelectorAll('[data-add-cart]').forEach((b) => b.onclick = async () => {
+      try {
+        await api('/api/v1/cart', { method: 'POST', body: { plan_id: Number(b.dataset.addCart), billing_cycle: state.pricingCycle } });
+        toast('Added plan to Cart!');
+        navigate('/cart');
+      } catch (err) { toast(err.message, 'err'); }
+    });
     const bindRange = (id, key) => {
       const el = document.getElementById(id);
       if (el) el.onchange = () => { state.customSpec[key] = Number(el.value); renderPricingPage(); };
@@ -741,10 +750,28 @@
                 ? 'Your account is protected with salted scrypt hashing and rate-limited authentication.'
                 : 'Need access? Contact your administrator or register a new client account above.'}
             </div>
+
+            ${(state.settings.oauth_google_enabled !== 'false' || state.settings.oauth_discord_enabled !== 'false' || state.settings.oauth_github_enabled !== 'false') ? `
+              <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-light);">
+                <div style="text-align:center;font-size:11px;color:var(--text-faint);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.06em;">Or continue with</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  ${state.settings.oauth_google_enabled !== 'false' ? `<button type="button" class="btn btn-sm" style="flex:1;" data-oauth="google">Google</button>` : ''}
+                  ${state.settings.oauth_discord_enabled !== 'false' ? `<button type="button" class="btn btn-sm" style="flex:1;" data-oauth="discord">Discord</button>` : ''}
+                  ${state.settings.oauth_github_enabled !== 'false' ? `<button type="button" class="btn btn-sm" style="flex:1;" data-oauth="github">GitHub</button>` : ''}
+                </div>
+              </div>
+            ` : ''}
           </div>
         </div>
       </div>
     `;
+
+    appEl.querySelectorAll('[data-oauth]').forEach((b) => b.onclick = async () => {
+      try {
+        const res = await api(`/api/v1/auth/oauth/${b.dataset.oauth}`);
+        toast(`${res.provider} OAuth ready.`);
+      } catch (err) { toast(err.message, 'err'); }
+    });
 
     const pwEl = document.getElementById('authPw');
     if (isRegister && pwEl) {
@@ -788,6 +815,8 @@
           ['templates', '/templates', IC.disc, 'Templates & ISO'],
           ['plans', '/plans', IC.layers, 'Plans'],
           ['pricing', '/pricing', IC.billing, 'Pricing & Builder'],
+          ['cart', '/cart', IC.plus, 'Cart'],
+          ['tickets', '/tickets', IC.ticket, 'Order Tickets'],
           ['clients', '/clients', IC.users, 'Clients & Team'],
           ['redeem', '/redeem', IC.ticket, 'Redeem'],
           ['api-keys', '/api-keys', IC.key, 'API Keys'],
@@ -800,6 +829,8 @@
           ['overview', '/overview', IC.overview, 'Overview'],
           ['instances', '/instances', IC.server, 'My Instances'],
           ['pricing', '/pricing', IC.layers, 'Pricing & Builder'],
+          ['cart', '/cart', IC.plus, 'Cart'],
+          ['tickets', '/tickets', IC.ticket, 'Order Tickets'],
           ['redeem', '/redeem', IC.ticket, 'Redeem'],
           ['api-keys', '/api-keys', IC.key, 'API Keys'],
           ['status', '/status', IC.heart, 'System Status'],
@@ -875,7 +906,7 @@
                   <span>${inAdmin ? 'Client view' : 'Admin view'}</span>
                 </button>
               ` : ''}
-              <a href="/activity" data-nav class="tb-bell" title="Activity">${IC.bell}<span class="dot"></span></a>
+              <button type="button" class="tb-bell" id="notifBtn" title="Notifications">${IC.bell}<span class="dot"></span></button>
               <a href="/account" data-nav class="tb-user-pill">
                 <div class="avatar light" style="width:24px;height:24px;font-size:11px;">${esc(initials)}</div>
                 <span>${esc(state.user?.name)}</span>
@@ -896,6 +927,29 @@
 
     document.getElementById('sbProvisionBtn').onclick = () => openProvisionModal();
     document.getElementById('cmdTrigger').onclick = () => openCommandPalette();
+    const notifBtn = document.getElementById('notifBtn');
+    if (notifBtn) notifBtn.onclick = async () => {
+      const data = await api('/api/v1/notifications');
+      openModal(`Notifications (${data.unread} unread)`, `
+        <div style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;">
+          ${data.notifications.length ? data.notifications.map((n) => `
+            <a href="${esc(n.link || '/tickets')}" data-nav class="card" style="padding:12px;border-color:${n.is_read?'var(--border-light)':'var(--orange)'};" onclick="document.getElementById('modalCloseBtn').click()">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <b style="font-size:13px;">${esc(n.title)}</b>
+                <span class="card-sub">${timeAgo(n.created_at)}</span>
+              </div>
+              <div class="card-sub" style="margin-top:4px;">${esc(n.message)}</div>
+            </a>
+          `).join('') : '<p class="card-sub">No notifications yet.</p>'}
+        </div>
+      `, `<button class="btn" id="ntfReadAll">Mark all read</button><button class="btn btn-primary" id="ntfClose">Close</button>`, '480px');
+      document.getElementById('ntfClose').onclick = closeModal;
+      document.getElementById('ntfReadAll').onclick = async () => {
+        await api('/api/v1/notifications/read-all', { method: 'POST' });
+        toast('All notifications marked read');
+        closeModal();
+      };
+    };
     document.getElementById('themeToggleBtn').onclick = toggleTheme;
     document.getElementById('logoutBtn').onclick = async () => {
       await api('/api/v1/auth/logout', { method: 'POST' });
@@ -1354,18 +1408,24 @@
     });
     const ovSshx = document.getElementById('ovSshxBtn');
     if (ovSshx) ovSshx.onclick = async () => {
-      const res = await api(`/api/v1/instances/${id}/sshx`, { method: 'POST' });
-      navigator.clipboard?.writeText(res.sshx_url);
-      toast('SSHX link generated & copied!');
-      renderInstanceDetail(id);
+      try {
+        ovSshx.disabled = true; ovSshx.textContent = 'Starting SSHX...';
+        const res = await api(`/api/v1/instances/${id}/sshx`, { method: 'POST' });
+        navigator.clipboard?.writeText(res.sshx_url);
+        toast('Live SSHX session started & copied!');
+        renderInstanceDetail(id);
+      } catch (err) { toast(err.message, 'err'); ovSshx.disabled = false; ovSshx.textContent = 'SSHX Link'; }
     };
     const ovPinggy = document.getElementById('ovPinggyBtn');
     if (ovPinggy) ovPinggy.onclick = async () => {
-      const endpoint = i.pinggy_status === 'connected' ? 'pinggy/reconnect' : 'pinggy';
-      const res = await api(`/api/v1/instances/${id}/${endpoint}`, { method: 'POST' });
-      navigator.clipboard?.writeText(res.pinggy_url);
-      toast(`Pinggy tunnel active: ${res.pinggy_url}`);
-      renderInstanceDetail(id);
+      try {
+        ovPinggy.disabled = true; ovPinggy.textContent = 'Connecting...';
+        const endpoint = i.pinggy_status === 'connected' ? 'pinggy/reconnect' : 'pinggy';
+        const res = await api(`/api/v1/instances/${id}/${endpoint}`, { method: 'POST' });
+        navigator.clipboard?.writeText(res.pinggy_url);
+        toast(`Live Pinggy tunnel active: ${res.pinggy_url}`);
+        renderInstanceDetail(id);
+      } catch (err) { toast(err.message, 'err'); ovPinggy.disabled = false; ovPinggy.textContent = 'Start Pinggy'; }
     };
     appEl.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('Copied to clipboard'); });
     const rev = document.getElementById('revealPwBtn');
@@ -1373,21 +1433,31 @@
     const termForm = document.getElementById('termForm');
     if (termForm) {
       document.getElementById('termClearBtn').onclick = () => { state.termHistory = []; renderInstanceDetail(id); };
-      termForm.onsubmit = (e) => {
+      termForm.onsubmit = async (e) => {
         e.preventDefault();
-        const cmd = document.getElementById('termInput').value.trim();
+        const inputEl = document.getElementById('termInput');
+        const cmd = inputEl.value.trim();
         if (!cmd) return;
+        inputEl.value = '';
+        if (cmd === 'clear') { state.termHistory = []; renderInstanceDetail(id); return; }
         state.termHistory.push(`root@${i.hostname}:~# ${cmd}`);
-        if (cmd === 'clear') state.termHistory = [];
-        else if (cmd === 'help') state.termHistory.push('Available: uname -a, uptime, ip a, df -h, whoami, clear');
-        else if (cmd === 'whoami') state.termHistory.push('root');
-        else if (cmd === 'uname -a') state.termHistory.push(`Linux ${i.hostname} 6.8.0-49-generic x86_64 GNU/Linux`);
-        else if (cmd === 'uptime') state.termHistory.push('12:24:11 up 1 day, 2:19, 1 user, load average: 0.08, 0.12, 0.10');
-        else if (cmd === 'ip a') state.termHistory.push(`2: eth0: inet ${i.primary_ipv4}/24 brd ${i.gateway} scope global eth0`);
-        else if (cmd === 'df -h') state.termHistory.push(`/dev/sda1 ${i.disk_gb}G 4.2G ${Math.max(1, i.disk_gb-4)}G 9% /`);
-        else state.termHistory.push(`Executed '${cmd}' on ${i.hostname}`);
         renderInstanceDetail(id);
-        setTimeout(() => document.getElementById('termInput')?.focus(), 10);
+        try {
+          const res = await api(`/api/v1/instances/${id}/exec`, { method: 'POST', body: { command: cmd } });
+          const outLines = String(res.output || '').split('\n');
+          for (const ln of outLines) {
+            if (ln.length) state.termHistory.push(ln);
+          }
+          if (!outLines.some(l => l.length)) state.termHistory.push('(done)');
+        } catch (err) {
+          state.termHistory.push(`[Error] ${err.message}`);
+        }
+        renderInstanceDetail(id);
+        setTimeout(() => {
+          const outBox = document.getElementById('termOutput');
+          if (outBox) outBox.scrollTop = outBox.scrollHeight;
+          document.getElementById('termInput')?.focus();
+        }, 15);
       };
     }
     const addFw = document.getElementById('addFwBtn');
@@ -1416,24 +1486,33 @@
     });
     const genSshx = document.getElementById('genSshxBtn');
     if (genSshx) genSshx.onclick = async () => {
-      const res = await api(`/api/v1/instances/${id}/sshx`, { method: 'POST' });
-      navigator.clipboard?.writeText(res.sshx_url);
-      toast('SSHX link generated & copied!');
-      renderInstanceDetail(id);
+      try {
+        genSshx.disabled = true; genSshx.textContent = 'Starting live SSHX...';
+        const res = await api(`/api/v1/instances/${id}/sshx`, { method: 'POST' });
+        navigator.clipboard?.writeText(res.sshx_url);
+        toast('Live SSHX session started & copied!');
+        renderInstanceDetail(id);
+      } catch (err) { toast(err.message, 'err'); genSshx.disabled = false; genSshx.textContent = 'Generate SSHX link'; }
     };
     const startPinggy = document.getElementById('startPinggyBtn');
     if (startPinggy) startPinggy.onclick = async () => {
-      const res = await api(`/api/v1/instances/${id}/pinggy`, { method: 'POST' });
-      navigator.clipboard?.writeText(res.pinggy_url);
-      toast(`Pinggy tunnel connected on port ${res.pinggy_port}!`);
-      renderInstanceDetail(id);
+      try {
+        startPinggy.disabled = true; startPinggy.textContent = 'Connecting...';
+        const res = await api(`/api/v1/instances/${id}/pinggy`, { method: 'POST' });
+        navigator.clipboard?.writeText(res.pinggy_url);
+        toast(`Live Pinggy tunnel active on port ${res.pinggy_port}!`);
+        renderInstanceDetail(id);
+      } catch (err) { toast(err.message, 'err'); startPinggy.disabled = false; startPinggy.textContent = 'Start Pinggy'; }
     };
     const recPinggy = document.getElementById('reconnectPinggyBtn');
     if (recPinggy) recPinggy.onclick = async () => {
-      const res = await api(`/api/v1/instances/${id}/pinggy/reconnect`, { method: 'POST' });
-      navigator.clipboard?.writeText(res.pinggy_url);
-      toast(`Pinggy tunnel reconnected: ${res.pinggy_url}`);
-      renderInstanceDetail(id);
+      try {
+        recPinggy.disabled = true; recPinggy.textContent = 'Reconnecting...';
+        const res = await api(`/api/v1/instances/${id}/pinggy/reconnect`, { method: 'POST' });
+        navigator.clipboard?.writeText(res.pinggy_url);
+        toast(`Live Pinggy tunnel reconnected: ${res.pinggy_url}`);
+        renderInstanceDetail(id);
+      } catch (err) { toast(err.message, 'err'); recPinggy.disabled = false; recPinggy.textContent = 'Reconnect tunnel'; }
     };
   }
 
@@ -1733,6 +1812,12 @@
               <div><div class="kpi-label" style="margin-bottom:3px;">${esc(detail.ticket.ticket_code)} · ${esc(detail.ticket.category.toUpperCase())}</div><h3 class="card-title">${esc(detail.ticket.subject)}</h3></div>
               <button class="btn btn-sm" id="toggleTktStatus">${detail.ticket.status==='closed'?'Reopen':'Close ticket'}</button>
             </div>
+            ${detail.ticket.plan_summary ? `
+              <div style="background:var(--orange-soft);border:1px solid var(--orange-border);border-radius:12px;padding:12px 14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div><div class="kpi-label" style="margin:0;color:var(--orange);">SELECTED PLAN</div><b style="font-size:13.5px;">${esc(detail.ticket.plan_summary)}</b></div>
+                <b style="font-size:16px;">${money(detail.ticket.plan_total || 0)}/mo</b>
+              </div>
+            ` : ''}
             <div style="display:flex;flex-direction:column;gap:12px;margin:14px 0 18px;max-height:360px;overflow-y:auto;">
               ${detail.messages.map((m) => `
                 <div style="background:${m.author_role==='admin'||m.author_role==='staff'?'var(--orange-soft)':'var(--bg-subtle)'};border:1px solid var(--border-light);border-radius:12px;padding:12px 14px;">
@@ -1934,7 +2019,18 @@
     } else if (state.settingsTab === 'provisioning') {
       tabBody = `<div class="grid-3" style="gap:12px;"><div class="field"><label>Default vCPU</label><input class="input" type="number" name="default_vcpu" value="${esc(settings.default_vcpu||2)}" /></div><div class="field"><label>Default RAM (MB)</label><input class="input" type="number" name="default_ram_mb" value="${esc(settings.default_ram_mb||4096)}" /></div><div class="field"><label>Default Disk (GB)</label><input class="input" type="number" name="default_disk_gb" value="${esc(settings.default_disk_gb||25)}" /></div><div class="field"><label>Primary DNS</label><input class="input mono" name="default_nameserver_1" value="${esc(settings.default_nameserver_1)}" /></div><div class="field"><label>Secondary DNS</label><input class="input mono" name="default_nameserver_2" value="${esc(settings.default_nameserver_2)}" /></div><div class="field"><label>Grace period (days)</label><input class="input" type="number" name="auto_suspend_grace_days" value="${esc(settings.auto_suspend_grace_days)}" /></div></div>`;
     } else if (state.settingsTab === 'security') {
-      tabBody = `<div class="grid-2" style="gap:12px;"><div class="field"><label>Allow public registration</label><select class="select" name="allow_registration"><option value="true" ${settings.allow_registration!=='false'?'selected':''}>Enabled</option><option value="false" ${settings.allow_registration==='false'?'selected':''}>Disabled</option></select></div><div class="field"><label>Minimum password length</label><input class="input" type="number" min="6" max="32" name="min_password_length" value="${esc(settings.min_password_length||8)}" /></div></div><div class="field"><label>Maintenance banner</label><textarea class="textarea" name="maintenance_banner" rows="2" placeholder="Leave empty to hide">${esc(settings.maintenance_banner)}</textarea></div>`;
+      tabBody = `
+        <div class="grid-2" style="gap:12px;">
+          <div class="field"><label>Allow public registration</label><select class="select" name="allow_registration"><option value="true" ${settings.allow_registration!=='false'?'selected':''}>Enabled</option><option value="false" ${settings.allow_registration==='false'?'selected':''}>Disabled</option></select></div>
+          <div class="field"><label>Minimum password length</label><input class="input" type="number" min="6" max="32" name="min_password_length" value="${esc(settings.min_password_length||8)}" /></div>
+        </div>
+        <div class="grid-3" style="gap:12px;margin-top:6px;">
+          <div class="field"><label>Google Login</label><select class="select" name="oauth_google_enabled"><option value="true" ${settings.oauth_google_enabled!=='false'?'selected':''}>Enabled</option><option value="false" ${settings.oauth_google_enabled==='false'?'selected':''}>Disabled</option></select></div>
+          <div class="field"><label>Discord Login</label><select class="select" name="oauth_discord_enabled"><option value="true" ${settings.oauth_discord_enabled!=='false'?'selected':''}>Enabled</option><option value="false" ${settings.oauth_discord_enabled==='false'?'selected':''}>Disabled</option></select></div>
+          <div class="field"><label>GitHub Login</label><select class="select" name="oauth_github_enabled"><option value="true" ${settings.oauth_github_enabled!=='false'?'selected':''}>Enabled</option><option value="false" ${settings.oauth_github_enabled==='false'?'selected':''}>Disabled</option></select></div>
+        </div>
+        <div class="field"><label>Maintenance banner</label><textarea class="textarea" name="maintenance_banner" rows="2" placeholder="Leave empty to hide">${esc(settings.maintenance_banner)}</textarea></div>
+      `;
     } else {
       tabBody = `<div class="grid-2" style="gap:12px;"><div class="field"><label>Stripe checkout</label><select class="select" name="stripe_enabled"><option value="false" ${settings.stripe_enabled!=='true'?'selected':''}>Disabled</option><option value="true" ${settings.stripe_enabled==='true'?'selected':''}>Enabled</option></select></div><div class="field"><label>Coins / wallet billing</label><select class="select" name="coins_wallet_enabled"><option value="true" ${settings.coins_wallet_enabled!=='false'?'selected':''}>Enabled</option><option value="false" ${settings.coins_wallet_enabled==='false'?'selected':''}>Disabled</option></select></div></div>`;
     }
@@ -1977,6 +2073,29 @@
   // =========================================================================
   // PROVISION MODAL
   // =========================================================================
+  function showDeployOverlay(title, subtitle) {
+    const el = document.createElement('div');
+    el.className = 'deploy-overlay';
+    el.id = 'deployOverlay';
+    el.innerHTML = `
+      <div>
+        <div class="orbit-wrap">
+          <div class="orbit-ring"></div>
+          <div class="orbit-ring inner"></div>
+          <div class="orbit-core">VP</div>
+        </div>
+        <h2 style="margin:0 0 6px;font-size:22px;letter-spacing:-0.02em;">${esc(title)}</h2>
+        <p style="margin:0;color:rgba(255,255,255,0.68);font-size:13px;" id="deployOverlaySub">${esc(subtitle)}</p>
+      </div>
+    `;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function hideDeployOverlay() {
+    document.getElementById('deployOverlay')?.remove();
+  }
+
   async function openProvisionModal() {
     const [{ plans }, { templates }, usersRes] = await Promise.all([
       api('/api/v1/plans'),
@@ -1988,20 +2107,54 @@
         ${['admin', 'staff'].includes(state.user.role) ? `<div class="field"><label>Client</label><select class="select" name="user_id">${usersRes.users.map((u) => `<option value="${u.id}">${esc(u.name)} — ${esc(u.email)}</option>`).join('')}</select></div>` : ''}
         <div class="field"><label>Hostname</label><input class="input" name="hostname" placeholder="app-node-01" required /></div>
         <div class="grid-2" style="gap:10px;">
-          <div class="field"><label>Engine</label><select class="select" name="engine"><option value="kvm">KVM VM</option><option value="lxc">LXC container</option></select></div>
+          <div class="field"><label>Engine</label><select class="select" name="engine"><option value="kvm">KVM VM</option><option value="lxc">LXC / Incus Container</option></select></div>
           <div class="field"><label>OS Template</label><select class="select" name="template_id">${templates.filter(t=>t.enabled).map((t) => `<option value="${t.id}">${esc(t.name)} (${esc(t.engine.toUpperCase())})</option>`).join('')}</select></div>
         </div>
-        <div class="field"><label>Plan preset</label><select class="select" name="plan_id">${plans.filter(p=>p.enabled).map((p) => `<option value="${p.id}">${esc(p.name)} — ${p.vcpu} vCPU / ${Math.round(p.ram_mb/1024)} GB · ${money(p.price_monthly,0)}/mo</option>`).join('')}</select></div>
+        <div class="field">
+          <label>Resource Mode</label>
+          <div class="seg-group" style="width:100%;">
+            <button type="button" class="seg-btn active" id="pmModePlan" style="flex:1;">From plan</button>
+            <button type="button" class="seg-btn" id="pmModeCustom" style="flex:1;">Custom RAM / CPU / Disk</button>
+          </div>
+        </div>
+        <div id="pmPlanWrap" class="field">
+          <label>Plan preset</label>
+          <select class="select" name="plan_id">${plans.filter(p=>p.enabled).map((p) => `<option value="${p.id}">${esc(p.name)} — ${p.vcpu} vCPU / ${Math.round(p.ram_mb/1024)} GB / ${p.disk_gb} GB · ${money(p.price_monthly,0)}/mo</option>`).join('')}</select>
+        </div>
+        <div id="pmCustomWrap" style="display:none;border:1px solid var(--border-light);border-radius:12px;padding:12px;background:var(--bg-subtle);">
+          <div class="grid-2" style="gap:10px;">
+            <div class="field"><label>vCPU cores</label><input class="input" type="number" name="vcpu" value="2" min="1" max="64" /></div>
+            <div class="field"><label>Custom RAM (MB)</label><input class="input" type="number" name="ram_mb" value="4096" min="256" step="256" /></div>
+            <div class="field"><label>Disk (GB)</label><input class="input" type="number" name="disk_gb" value="40" min="5" /></div>
+            <div class="field"><label>Bandwidth (TB)</label><input class="input" type="number" name="bandwidth_tb" value="4" min="1" /></div>
+          </div>
+        </div>
       </form>
     `, `<button class="btn" id="pvCan">Cancel</button><button class="btn btn-primary" id="submitProvBtn">${IC.plus} Provision</button>`);
+
+    let customMode = false;
+    const btnPlan = document.getElementById('pmModePlan');
+    const btnCustom = document.getElementById('pmModeCustom');
+    const wrapPlan = document.getElementById('pmPlanWrap');
+    const wrapCustom = document.getElementById('pmCustomWrap');
+    btnPlan.onclick = () => { customMode = false; btnPlan.classList.add('active'); btnCustom.classList.remove('active'); wrapPlan.style.display = 'block'; wrapCustom.style.display = 'none'; };
+    btnCustom.onclick = () => { customMode = true; btnCustom.classList.add('active'); btnPlan.classList.remove('active'); wrapCustom.style.display = 'block'; wrapPlan.style.display = 'none'; };
+
     document.getElementById('pvCan').onclick = closeModal;
     document.getElementById('submitProvBtn').onclick = async () => {
+      const payload = Object.fromEntries(new FormData(document.getElementById('provModalForm')).entries());
+      payload.custom_mode = customMode;
+      closeModal();
+      showDeployOverlay(`Provisioning ${payload.hostname || 'instance'}...`, 'Allocating IPv4, checking LXC/Incus engine & launching container...');
       try {
-        const res = await api('/api/v1/instances', { method: 'POST', body: Object.fromEntries(new FormData(document.getElementById('provModalForm')).entries()) });
-        closeModal();
-        toast(`${res.instance.hostname} running via ${res.engine_decision || 'auto engine'}`);
+        const res = await api('/api/v1/instances', { method: 'POST', body: payload });
+        hideDeployOverlay();
+        toast(`${res.instance.hostname} deployed (${res.provision_mode || 'ok'})`);
         navigate(`/instances/${res.instance.id}`);
-      } catch (err) { toast(err.message, 'err'); }
+      } catch (err) {
+        hideDeployOverlay();
+        toast(err.message, 'err');
+      }
     };
   }
 
@@ -2105,6 +2258,44 @@
     });
   }
 
+  async function renderCart() {
+    const data = await api('/api/v1/cart');
+    const html = `
+      <div class="page-header">
+        <div><div class="page-kicker">ORDER CART</div><h1 class="page-title">Your cart.</h1><p class="page-sub">Review your selected plans and submit an order ticket to the admin console.</p></div>
+        <a href="/pricing" data-nav class="btn">${IC.plus} Browse plans</a>
+      </div>
+      ${data.items.length ? `
+        <div class="grid-main-side">
+          <div class="card" style="padding:0;overflow:hidden;">
+            <table class="table">
+              <thead><tr><th>PLAN</th><th>ENGINE</th><th>SPECS</th><th>PRICE</th><th></th></tr></thead>
+              <tbody>${data.items.map((it) => `<tr><td><b>${esc(it.plan_name)}</b><div class="card-sub">${esc(it.billing_cycle)}</div></td><td><span class="pill pill-orange pill-plain">${esc(it.engine)}</span></td><td>${it.vcpu} vCPU · ${Math.round(it.ram_mb/1024*10)/10} GB · ${it.disk_gb} GB</td><td><b>${money(it.price_monthly)}</b>/mo</td><td style="text-align:right;"><button class="btn btn-sm btn-danger" data-del-cart="${it.id}">${IC.trash}</button></td></tr>`).join('')}</tbody>
+            </table>
+          </div>
+          <form class="card" id="checkoutForm">
+            <div class="kpi-label">ORDER SUMMARY</div>
+            <div style="font-size:32px;font-weight:800;margin-bottom:14px;">${money(data.total)}<span style="font-size:13px;font-weight:500;color:var(--text-muted);"> /mo</span></div>
+            <div class="field"><label>Order notes (optional)</label><textarea class="textarea" name="notes" rows="3" placeholder="Preferred OS, region, or extra instructions..."></textarea></div>
+            <button type="submit" class="btn btn-primary btn-lg btn-full">${IC.ticket} Create Order Ticket</button>
+          </form>
+        </div>
+      ` : `<div class="card"><p class="card-sub" style="margin:0 0 14px;">Your cart is empty. Pick a plan from Pricing &amp; Builder.</p><a href="/pricing" data-nav class="btn btn-primary">Explore plans</a></div>`}
+    `;
+    renderShell('CART', 'Cart', html);
+    appEl.querySelectorAll('[data-del-cart]').forEach((b) => b.onclick = async () => { await api(`/api/v1/cart/${b.dataset.delCart}`, { method: 'DELETE' }); toast('Removed from cart'); renderCart(); });
+    const cf = document.getElementById('checkoutForm');
+    if (cf) cf.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/v1/cart/checkout', { method: 'POST', body: Object.fromEntries(new FormData(cf).entries()) });
+        state.activeTicketId = res.ticket.id;
+        toast(`Order ticket ${res.ticket.ticket_code} created & admin notified!`);
+        navigate('/tickets');
+      } catch (err) { toast(err.message, 'err'); }
+    };
+  }
+
   // =========================================================================
   // ROUTER
   // =========================================================================
@@ -2127,6 +2318,7 @@
       if (r === '/plans') return await renderPlans();
       if (r === '/clients') return await renderClients();
       if (r === '/billing') return await renderBilling();
+      if (r === '/cart') return await renderCart();
       if (r === '/redeem') return await renderRedeem();
       if (r === '/tickets') return await renderTickets();
       if (r === '/backups') return await renderBackups();
