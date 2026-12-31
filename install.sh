@@ -100,7 +100,9 @@ do_update() {
   ensure_deps
   fetch_source "update"
   systemctl restart vpanel.service 2>/dev/null || bash "$INSTALL_DIR/scripts/install-vpanel.sh"
-  echo -e "${C_GREEN}[OK] VPanel Cloud updated and restarted!${C_RESET}"
+  PUBLIC_IP="$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}' || echo "127.0.0.1")"
+  echo -e "${C_GREEN}[OK] VPanel Cloud updated and running at http://${PUBLIC_IP}:3080${C_RESET}"
+  [[ -f /etc/vpanel-admin.env ]] && cat /etc/vpanel-admin.env
 }
 
 do_reinstall() {

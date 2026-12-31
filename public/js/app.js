@@ -789,6 +789,7 @@
           ['plans', '/plans', IC.layers, 'Plans'],
           ['pricing', '/pricing', IC.billing, 'Pricing & Builder'],
           ['clients', '/clients', IC.users, 'Clients & Team'],
+          ['redeem', '/redeem', IC.ticket, 'Redeem'],
           ['api-keys', '/api-keys', IC.key, 'API Keys'],
           ['activity', '/activity', IC.activity, 'Activity'],
           ['status', '/status', IC.heart, 'System Status'],
@@ -799,6 +800,7 @@
           ['overview', '/overview', IC.overview, 'Overview'],
           ['instances', '/instances', IC.server, 'My Instances'],
           ['pricing', '/pricing', IC.layers, 'Pricing & Builder'],
+          ['redeem', '/redeem', IC.ticket, 'Redeem'],
           ['api-keys', '/api-keys', IC.key, 'API Keys'],
           ['status', '/status', IC.heart, 'System Status'],
           ['activity', '/activity', IC.activity, 'Activity'],
@@ -2003,6 +2005,106 @@
     };
   }
 
+  function burstConfetti(cx, cy) {
+    const colors = ['#FF5A1F', '#10B981', '#F59E0B', '#EC4899', '#3B82F6', '#A855F7'];
+    for (let i = 0; i < 28; i++) {
+      const p = document.createElement('div');
+      p.className = 'confetti-piece';
+      const angle = (Math.PI * 2 * i) / 28 + Math.random() * 0.2;
+      const dist = 60 + Math.random() * 140;
+      p.style.left = `${cx}px`;
+      p.style.top = `${cy}px`;
+      p.style.background = colors[i % colors.length];
+      p.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+      p.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist - 40)}px`);
+      p.style.setProperty('--rot', `${Math.round(Math.random() * 540 - 270)}deg`);
+      document.body.appendChild(p);
+      setTimeout(() => p.remove(), 950);
+    }
+  }
+
+  async function renderRedeem() {
+    const data = await api('/api/v1/redeem');
+    const isStaff = ['admin', 'staff'].includes(state.user?.role);
+    const html = `
+      <div class="page-header">
+        <div><div class="page-kicker">REWARDS &amp; CREDITS</div><h1 class="page-title">Redeem code.</h1><p class="page-sub">Claim promo vouchers to add instant wallet credits to your account.</p></div>
+        <div class="card" style="padding:10px 18px;"><span class="kpi-label" style="margin:0;">WALLET BALANCE</span><b style="font-size:20px;">${money(data.balance)}</b></div>
+      </div>
+
+      <div class="grid-main-side" style="margin-bottom:18px;">
+        <div class="redeem-hero">
+          <div class="kpi-label" style="color:#FF8A5B;">INSTANT CREDIT VOUCHER</div>
+          <h2 style="margin:6px 0 8px;font-size:26px;letter-spacing:-0.02em;">Enter your redeem code</h2>
+          <p style="margin:0 0 18px;color:rgba(255,255,255,0.68);font-size:13px;">Credits are added instantly to your account balance with zero fees.</p>
+          <form id="claimRedeemForm" style="display:flex;gap:10px;flex-wrap:wrap;">
+            <input class="input redeem-input" name="code" placeholder="VP-XXXXXX" style="flex:1;min-width:200px;background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(255,255,255,0.18);" required />
+            <button type="submit" class="btn btn-primary btn-lg" id="claimBtn">${IC.ticket} Redeem now</button>
+          </form>
+        </div>
+
+        ${isStaff ? `
+          <form class="card" id="createRedeemForm">
+            <h3 class="card-title" style="margin-bottom:12px;">Create redeem code</h3>
+            <div class="grid-2" style="gap:10px;">
+              <div class="field"><label>Code (auto if blank)</label><input class="input mono" name="code" placeholder="VP-LAUNCH" /></div>
+              <div class="field"><label>Credit (${esc(state.settings.currency_symbol)})</label><input class="input" type="number" name="credit_amount" value="100" min="1" required /></div>
+              <div class="field"><label>Max uses</label><input class="input" type="number" name="max_uses" value="5" min="1" required /></div>
+              <div class="field"><label>Expires (days)</label><input class="input" type="number" name="expires_days" placeholder="30" /></div>
+            </div>
+            <div class="field"><label>Description</label><input class="input" name="description" placeholder="Welcome promo" /></div>
+            <button type="submit" class="btn btn-dark btn-full">${IC.plus} Create code</button>
+          </form>
+        ` : `
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:10px;">Your redeemed history</h3>
+            ${data.history.length ? data.history.map((h) => `<div style="display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-light);"><b class="mono">${esc(h.code)}</b><span style="color:#10B981;font-weight:700;">+${money(h.credit_amount)}</span></div>`).join('') : '<p class="card-sub">No codes redeemed yet.</p>'}
+          </div>
+        `}
+      </div>
+
+      ${isStaff ? `
+        <div class="card" style="padding:0;overflow:hidden;">
+          <div style="padding:14px 18px;border-bottom:1px solid var(--border-light);"><h3 class="card-title">Active redeem codes</h3></div>
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>CODE</th><th>CREDIT</th><th>USES</th><th>DESCRIPTION</th><th>EXPIRES</th><th style="text-align:right;">ACTION</th></tr></thead>
+            <tbody>${data.codes.length ? data.codes.map((c) => `<tr><td class="mono"><b>${esc(c.code)}</b></td><td style="color:#10B981;font-weight:700;">+${money(c.credit_amount)}</td><td>${c.used_count} / ${c.max_uses}</td><td class="card-sub">${esc(c.description)}</td><td>${c.expires_at ? fmtDate(c.expires_at) : 'Never'}</td><td style="text-align:right;"><button class="btn btn-sm btn-danger" data-del-rdm="${c.id}">${IC.trash}</button></td></tr>`).join('') : '<tr><td colspan="6" style="padding:24px;text-align:center;color:var(--text-muted);">No redeem codes created yet.</td></tr>'}</tbody>
+          </table></div>
+        </div>
+      ` : ''}
+    `;
+    renderShell('REDEEM', 'Redeem Code', html);
+
+    document.getElementById('claimRedeemForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('claimBtn');
+      const rect = btn.getBoundingClientRect();
+      try {
+        const res = await api('/api/v1/redeem', { method: 'POST', body: Object.fromEntries(new FormData(e.target).entries()) });
+        state.user.balance_cents = Math.round(res.balance * 100);
+        burstConfetti(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        toast(`Redeemed ${res.code} · +${money(res.credit_amount)} added!`);
+        setTimeout(() => renderRedeem(), 550);
+      } catch (err) { toast(err.message, 'err'); }
+    };
+
+    const cf = document.getElementById('createRedeemForm');
+    if (cf) cf.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api('/api/v1/redeem/create', { method: 'POST', body: Object.fromEntries(new FormData(cf).entries()) });
+        toast(`Created redeem code ${res.code.code}`);
+        renderRedeem();
+      } catch (err) { toast(err.message, 'err'); }
+    };
+
+    appEl.querySelectorAll('[data-del-rdm]').forEach((b) => b.onclick = async () => {
+      await api(`/api/v1/redeem/${b.dataset.delRdm}`, { method: 'DELETE' });
+      toast('Code deleted');
+      renderRedeem();
+    });
+  }
+
   // =========================================================================
   // ROUTER
   // =========================================================================
@@ -2025,6 +2127,7 @@
       if (r === '/plans') return await renderPlans();
       if (r === '/clients') return await renderClients();
       if (r === '/billing') return await renderBilling();
+      if (r === '/redeem') return await renderRedeem();
       if (r === '/tickets') return await renderTickets();
       if (r === '/backups') return await renderBackups();
       if (r === '/api-keys') return await renderApiKeys();

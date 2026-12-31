@@ -65,7 +65,20 @@ if ! command -v node >/dev/null 2>&1; then
   apt-get install -y nodejs
 fi
 
-# 4. Create systemd service
+# 4. Generate admin password once if not already saved
+CREDS_FILE="/etc/vpanel-admin.env"
+if [[ ! -f "$CREDS_FILE" ]]; then
+  ADMIN_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 14 || echo "VPanel$(date +%s)")"
+  cat >"$CREDS_FILE" <<EOF
+VPANEL_ADMIN_USER=admin
+VPANEL_ADMIN_EMAIL=admin@vpanel.local
+VPANEL_ADMIN_PASSWORD=${ADMIN_PASS}
+EOF
+  chmod 600 "$CREDS_FILE"
+fi
+source "$CREDS_FILE"
+
+# 5. Create systemd service
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cat >/etc/systemd/system/vpanel.service <<EOF
 [Unit]
@@ -77,6 +90,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=${APP_DIR}
 EnvironmentFile=-/etc/vpanel-engine.env
+EnvironmentFile=-/etc/vpanel-admin.env
 Environment=HOST=0.0.0.0
 Environment=PORT=3080
 Environment=VPANEL_REAL_PROVISION=true
@@ -90,7 +104,19 @@ EOF
 
 systemctl daemon-reload
 systemctl enable --now vpanel.service
-echo "========================================================"
-echo "  VPanel Cloud is live on http://0.0.0.0:3080"
-cat /etc/vpanel-engine.env
-echo "========================================================"
+sleep 2
+
+PUBLIC_IP="$(curl -fsSL --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}' || echo "127.0.0.1")"
+ENGINE_NAME="$(grep -oE '(lxc|incus)' /etc/vpanel-engine.env 2>/dev/null | head -n1 || echo "auto")"
+
+echo ""
+echo "  ╔══════════════════════════════════════════════════════╗"
+echo "  ║       VPanel Cloud is LIVE and Running!              ║"
+echo "  ╠══════════════════════════════════════════════════════╣"
+echo "  ║  URL:      http://${PUBLIC_IP}:3080"
+echo "  ║  Username: ${VPANEL_ADMIN_USER}"
+echo "  ║  Email:    ${VPANEL_ADMIN_EMAIL}"
+echo "  ║  Password: ${VPANEL_ADMIN_PASSWORD}"
+echo "  ║  Engine:   ${ENGINE_NAME^^}"
+echo "  ╚══════════════════════════════════════════════════════╝"
+echo ""

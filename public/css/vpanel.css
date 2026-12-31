@@ -935,3 +935,27 @@ input[type="range"].vp-range {
 .card:hover { transform: translateY(-2px); }
 .inst-hero { animation: riseIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .btn:active { transform: scale(0.97); }
+
+/* ======================== V7.0 REDEEM ANIMATIONS ======================== */
+@keyframes redeemGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 90, 31, 0.25), 0 12px 32px rgba(0, 0, 0, 0.35); }
+  50% { box-shadow: 0 0 0 8px rgba(255, 90, 31, 0), 0 16px 42px rgba(255, 90, 31, 0.28); }
+}
+@keyframes confettiPop {
+  0% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.5) rotate(var(--rot)); }
+}
+.redeem-hero {
+  position: relative; overflow: hidden;
+  background: linear-gradient(135deg, #161513 0%, #24161A 55%, #16221C 100%);
+  border: 1px solid rgba(255, 90, 31, 0.32); border-radius: 20px; padding: 28px; color: #fff;
+  animation: redeemGlow 3.2s ease-in-out infinite;
+}
+.redeem-input {
+  text-transform: uppercase; letter-spacing: 0.14em; font-family: var(--font-mono);
+  font-size: 16px; font-weight: 700; text-align: center;
+}
+.confetti-piece {
+  position: fixed; width: 9px; height: 9px; border-radius: 2px; z-index: 9999; pointer-events: none;
+  animation: confettiPop 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
