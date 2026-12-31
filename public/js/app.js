@@ -868,7 +868,7 @@
               </div>
               <p>Orchestrator, Layer-3 gateway and billing worker online.</p>
             </div>
-            <button type="button" class="btn btn-primary btn-full btn-sm" id="sbProvisionBtn" style="padding:9px;">${IC.plus} Provision instance</button>
+            ${inAdmin ? `<button type="button" class="btn btn-primary btn-full btn-sm" id="sbProvisionBtn" style="padding:9px;">${IC.plus} Provision instance</button>` : `<a href="/pricing" data-nav class="btn btn-primary btn-full btn-sm" style="padding:9px;">${IC.plus} Order a VPS</a>`}
             <div class="sb-user">
               <a href="/account" data-nav class="sb-user-info">
                 <div class="avatar">${esc(initials)}</div>
@@ -925,7 +925,8 @@
       </div>
     `;
 
-    document.getElementById('sbProvisionBtn').onclick = () => openProvisionModal();
+    const sbProv = document.getElementById('sbProvisionBtn');
+    if (sbProv) sbProv.onclick = () => openProvisionModal();
     document.getElementById('cmdTrigger').onclick = () => openCommandPalette();
     const notifBtn = document.getElementById('notifBtn');
     if (notifBtn) notifBtn.onclick = async () => {
@@ -995,8 +996,7 @@
             <p class="page-sub">Manage your KVM &amp; LXC instances, IPv4 addresses, tickets and invoices.</p>
           </div>
           <div class="page-actions">
-            <a href="/pricing" data-nav class="btn">${IC.layers} Pricing &amp; Builder</a>
-            <button class="btn btn-primary" id="ovProvBtn">${IC.plus} Deploy instance</button>
+            <a href="/pricing" data-nav class="btn btn-primary">${IC.plus} Order a VPS</a>
           </div>
         </div>
         <div class="grid-4" style="margin-bottom:18px;">
@@ -1016,7 +1016,8 @@
         </div>
       `;
       renderShell('OVERVIEW', 'Overview', html);
-      document.getElementById('ovProvBtn').onclick = () => openProvisionModal();
+      const ovP = document.getElementById('ovProvBtn');
+      if (ovP) ovP.onclick = () => openProvisionModal();
       return;
     }
 
@@ -1124,7 +1125,9 @@
           <h1 class="page-title">Instances.</h1>
           <p class="page-sub">Every KVM virtual machine and LXC container across your cluster.</p>
         </div>
-        <button class="btn btn-primary" id="instProvBtn">${IC.plus} Provision instance</button>
+        ${['admin', 'staff'].includes(state.user?.role) && state.mode === 'admin'
+          ? `<button class="btn btn-primary" id="instProvBtn">${IC.plus} Provision instance</button>`
+          : `<a href="/pricing" data-nav class="btn btn-primary">${IC.plus} Order a VPS</a>`}
       </div>
       <div class="filter-bar">
         <div class="tab-pills">
@@ -1159,7 +1162,8 @@
       </div>
     `;
     renderShell('INSTANCES', 'Instances', html);
-    document.getElementById('instProvBtn').onclick = () => openProvisionModal();
+    const ipb = document.getElementById('instProvBtn');
+    if (ipb) ipb.onclick = () => openProvisionModal();
     appEl.querySelectorAll('[data-ist]').forEach((b) => b.onclick = () => { state.instFilter.status = b.dataset.ist; renderInstances(); });
     document.getElementById('instEngine').onchange = (e) => { state.instFilter.engine = e.target.value; renderInstances(); };
     document.getElementById('instSearch').onkeydown = (e) => { if (e.key === 'Enter') { state.instFilter.q = e.target.value; renderInstances(); } };
@@ -2106,6 +2110,10 @@
       <form id="provModalForm">
         ${['admin', 'staff'].includes(state.user.role) ? `<div class="field"><label>Client</label><select class="select" name="user_id">${usersRes.users.map((u) => `<option value="${u.id}">${esc(u.name)} — ${esc(u.email)}</option>`).join('')}</select></div>` : ''}
         <div class="field"><label>Hostname</label><input class="input" name="hostname" placeholder="app-node-01" required /></div>
+        <div class="grid-2" style="gap:10px;">
+          <div class="field"><label>Custom Root / SSH Username</label><input class="input mono" name="root_user" value="root" placeholder="root or custom username" required /></div>
+          <div class="field"><label>Root Password (optional)</label><input class="input mono" name="root_password" placeholder="Auto-generate strong password" /></div>
+        </div>
         <div class="grid-2" style="gap:10px;">
           <div class="field"><label>Engine</label><select class="select" name="engine"><option value="kvm">KVM VM</option><option value="lxc">LXC / Incus Container</option></select></div>
           <div class="field"><label>OS Template</label><select class="select" name="template_id">${templates.filter(t=>t.enabled).map((t) => `<option value="${t.id}">${esc(t.name)} (${esc(t.engine.toUpperCase())})</option>`).join('')}</select></div>
